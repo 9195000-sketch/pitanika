@@ -5,7 +5,8 @@ const KEY="pitanika-admin-v1", SKEY="pitanika-admin-session";
 const clone=o=>JSON.parse(JSON.stringify(o));
 let DB;
 try{DB=JSON.parse(localStorage.getItem(KEY)||"null")}catch(e){DB=null}
-if(!DB||DB.version!==SEED.version)DB=clone(SEED);
+if(!DB)DB=clone(SEED);
+else if(DB.version!==SEED.version){const N=clone(SEED);Object.keys(N).forEach(k=>{if(!(k in DB))DB[k]=N[k]});DB.roles=N.roles;DB.sections=N.sections;N.users.forEach(nu=>{const u=DB.users.find(x=>x.id===nu.id);if(!u)DB.users.push(nu);else Object.keys(nu).forEach(k=>{if(!(k in u))u[k]=nu[k]})});DB.version=N.version}
 let S={role:"owner",member:"t1",stream:"all"};
 try{Object.assign(S,JSON.parse(localStorage.getItem(SKEY)||"{}"))}catch(e){}
 const UI={};// per-view ui state
@@ -19,7 +20,7 @@ function plural(n,a,b,c){n=Math.abs(n)%100;const m=n%10;if(n>10&&n<20)return c;i
 function toast(t){const el=document.getElementById("toast");el.textContent=t;el.classList.add("show");clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove("show"),2200)}
 function me(){return DB.team.find(t=>t.id===S.member)||DB.team[0]}
 function role(){return DB.roles.find(r=>r.id===S.role)||DB.roles[0]}
-function perm(sec){return (role().perm||{})[sec]||"none"}
+function perm(sec){if(role().id==="owner")return "full";return (role().perm||{})[sec]||"none"}
 function canEdit(sec){const p=perm(sec);return p!=="none"&&p!=="view"}
 function log(what){DB.log.unshift({at:now(),who:me().name,what});if(DB.log.length>500)DB.log.length=500;save()}
 function scopeOk(u){const m=me();if(role().id==="owner"||m.scope.includes("*"))return true;return m.scope.includes(u.stream)}
@@ -35,10 +36,10 @@ function setP(path,val){const ks=path.split(".");const last=ks.pop();const o=ks.
 
 /* ---------- навигация ---------- */
 const NAV=[
- [null,[["overview","home","Обзор и статистика"]]],
+ [null,[["overview","home","Обзор и статистика"],["traffic","spark","Статистика контента"]]],
  ["Программа",[["days","cal","Дни и недели"],["rituals","list","Задания и ритуалы"],["dailyq","q","Вопросы дня"],["checkups","check","Чекапы"],["forms","ruler","Анкеты и замеры"],["attrs","tag","Атрибуты и линии"]]],
  ["Люди",[["users","user","Участники"],["streams","users","Потоки и группы"],["team","key","Команда и доступы"]]],
- ["Общение",[["chats","chat","Чаты"],["sos","sos","SOS"],["saturday","mic","Субботний эфир"]]],
+ ["Общение",[["chats","chat","Чаты"],["sos","sos","SOS"],["shows","mic","Эфиры и созвоны"]]],
  ["Кейсы",[["cases","film","Модерация кейсов"]]],
  ["ИИ",[["ai","spark","Агенты и промпты"]]],
  ["Деньги",[["coins","coin","Пикоины и скидка"],["tariffs","card","Тарифы и рефералы"]]],
@@ -81,6 +82,7 @@ function shell(){
    <select class="in" data-a="as" style="margin-top:4px;padding:6px 8px">${asOpts}</select></label>
    <div class="row"><button class="btn sm ghost" data-a="export">Выгрузить</button><button class="btn sm ghost" data-a="import">Загрузить</button></div>
    <button class="btn sm ghost" data-a="reset">Вернуть тестовые данные</button>
+   <a class="small" href="design.html" target="_blank" rel="noopener">Дизайн-стиль админки</a>
   </div>
  </aside>
  <main id="main"></main>
@@ -111,7 +113,7 @@ const tabCur=(key,def)=>UI[key]||def;
 const statusChip=s=>{s=s||"";const c=/опубл|утвержд|готов|Идёт/i.test(s)?"":/чернов|предлож|пишет|проверк|Набор/i.test(s)?"cream":/нет|ошиб|Заверш/i.test(s)?"line":"ice";return `<span class="chip ${c}">${esc(s)}</span>`};
 const bar=(v,max=100)=>`<div class="bar"><i style="width:${Math.max(0,Math.min(100,v/max*100))}%"></i></div>`;
 function spark(vals){if(!vals.length)return `<p class="small mut">Данных пока нет</p>`;const mx=Math.max(...vals),mn=Math.min(...vals)-0.0001*0+ (Math.max(...vals)-Math.min(...vals))*-0.15;return `<div class="spark">${vals.map(v=>`<i style="height:${8+((v-mn)/(mx-mn||1))*40}px" title="${v}"></i>`).join("")}</div>`}
-function userRow(u){return `<tr class="click" data-a="nav" data-x="users/${u.id}"><td><div class="row" style="flex-wrap:nowrap"><span class="av">${esc(initials(u.name))}</span><span><b style="font-weight:600">${esc(u.name)}</b><br><span class="small mut">${esc(u.city)}, ${u.age} · ${esc(streamName(u.stream))}, ${esc(u.group)}</span></span></div></td><td>день ${u.day}</td><td>${lost(u)>0?"−"+String(lost(u)).replace(".",","):"+"+String(-lost(u)).replace(".",",")} кг</td><td>${u.watch}%</td><td>${u.dq}</td><td>${fmt(u.coins)}</td><td>${Object.entries(u.lines).map(([k,v])=>`<span class="dot" title="${k}: ${v}" style="background:${lineColor(v)}"></span>`).join(" ")}</td></tr>`}
+function userRow(u,cb){return `<tr class="click" data-a="nav" data-x="users/${u.id}">${cb?`<td data-stop="1"><input type="checkbox" data-a="sel" data-x="${u.id}" ${UI.sel&&UI.sel.has(u.id)?"checked":""} aria-label="Выбрать"></td>`:""}<td><div class="row" style="flex-wrap:nowrap"><span class="av">${esc(initials(u.name))}</span><span><b style="font-weight:600">${esc(u.name)}</b><br><span class="small mut">${esc(u.city)}, ${u.age} · ${esc(streamName(u.stream))}, ${esc(u.group)}</span></span></div></td>${cb?`<td><span class="chip ${u.level===0?"line":u.level===2?"cream":""}">${u.level}</span></td>`:""}<td>${u.day?"день "+u.day:"не начал"}</td><td>${lost(u)>0?"−"+String(lost(u)).replace(".",","):"+"+String(-lost(u)).replace(".",",")} кг</td><td>${u.watch}%</td><td>${u.dq}</td><td>${fmt(u.coins)}</td><td>${Object.entries(u.lines).map(([k,v])=>`<span class="dot" title="${k}: ${v}" style="background:${lineColor(v)}"></span>`).join(" ")}</td></tr>`}
 
 /* ---------- ВИДЫ ---------- */
 const V={};
@@ -137,8 +139,9 @@ V.overview=function(){
  const red={};us.forEach(u=>Object.entries(u.lines).forEach(([k,v])=>{red[k]=red[k]||[0,0];red[k][v==="красная"?1:0]++}));
  const sym={};us.forEach(u=>Object.entries(u.attrs).forEach(([k,v])=>{if(v==="да")sym[k]=(sym[k]||0)+1}));
  const SYMN={s_heartburn:"Изжога",overeating:"Переедание",edema:"Отёки",sweet_craving:"Тяга к сладкому",bad_sleep:"Плохой сон",bloating:"Вздутие"};const symTop=Object.entries(sym).filter(([k])=>SYMN[k]).sort((a,b)=>b[1]-a[1]).slice(0,6);
- return ph("Обзор",(S.stream==="all"?"Все потоки":streamName(S.stream))+` · ${us.length} ${plural(us.length,"участник","участника","участников")}`,`<button class="btn sm ghost" data-a="nav" data-x="saturday">${ic("mic",16)}Вопросы к эфиру</button>`)+
+ return ph("Обзор",(S.stream==="all"?"Все потоки":streamName(S.stream))+` · ${us.length} ${plural(us.length,"участник","участника","участников")}`,`<button class="btn sm ghost" data-a="nav" data-x="shows">${ic("mic",16)}Эфиры и созвоны</button>`)+
  `<div class="cols4" style="margin-bottom:16px">${k("Досматривают уроки",watch+" %","в среднем по участникам","mint")}${k("Сдали чекап вовремя",Math.round(ck/Math.max(1,us.length)*100)+" %",ck+" из "+us.length,"ice")}${k("Сделали замер №1",Math.round(meas/Math.max(1,us.length)*100)+" %",meas+" из "+us.length,"cream")}${k("Средний результат","−"+loss.toFixed(1).replace(".",",")+" кг","от старта","")}</div>
+${(()=>{const U=DB.users,vis=DB.sources.reduce((a,x)=>a+x.visits,0),st=[["Переходы на Анкету 0",vis],["Начали Анкету 0",U.length],["Заполнили Анкету 0",U.filter(u=>u.a0==="заполнена").length],["Вошли в Telegram",U.filter(u=>u.tg).length],["Клиент 1 · купили",U.filter(u=>u.level>=1).length],["Клиент 2 · новые программы",U.filter(u=>u.level===2).length]];return `<div class="card" style="margin-bottom:16px"><div class="between"><h2 style="margin:0">Воронка: от рекламы до покупки</h2><button class="btn sm ghost" data-a="nav" data-x="traffic">Статистика контента</button></div><p class="small mut">Все потоки и источники</p><div class="funnel">${st.map(([t,v],k)=>`<div style="padding:14px;border-radius:18px;background:${["var(--soft)","var(--ice)","var(--mint)","var(--ice)","var(--cream)","var(--peach)"][k]}"><span class="small mut">${t}</span><b style="display:block;font-size:24px;font-weight:600;margin-top:4px">${fmt(v)}</b><span class="small mut">${k?Math.round(v/Math.max(1,st[k-1][1])*100)+" % от прошлого шага":"по меткам ссылок"}</span></div>`).join("")}</div></div>`})()}
  <div class="cols2" style="margin-bottom:16px">
   <div class="card"><div class="between"><h2>Просмотры уроков по дням</h2><span class="small mut">дни 1–14</span></div>${spark(days)}<div class="between small mut" style="margin-top:6px"><span>день 1</span><span>день 14</span></div></div>
   <div class="card"><h2>Красные линии</h2>${Object.entries(red).map(([k,v])=>`<div class="hbar"><span style="width:70px">${k}</span><div class="bar"><i style="width:${v[1]/Math.max(1,v[0]+v[1])*100}%;background:var(--bad)"></i></div><span class="small mut" style="width:70px;text-align:right">${v[1]} чел.</span></div>`).join("")}<h3 style="margin-top:14px">Частые симптомы</h3><div class="row" style="margin-top:8px">${symTop.map(([k,v])=>`<span class="chip blush">${SYMN[k]} · ${v}</span>`).join("")}</div></div>
@@ -282,19 +285,31 @@ V.attrs=function(r){
 };
 
 /* ----- Участники ----- */
-V.users=function(r){
- if(r.id)return userCard(userById(r.id));
- const q=(UI.uq||"").toLowerCase(),f=UI.uf||"all";
+const LEVELS={0:"Клиент 0 · бесплатно",1:"Клиент 1 · купил Питанику",2:"Клиент 2 · новые программы"};
+const srcTitle=id=>(DB.sources.find(s=>s.id===id)||{title:id||"—"}).title;
+function filteredUsers(){
+ const q=(UI.uq||"").toLowerCase(),f=UI.uf||"all",lv=UI.ulv==null?"all":UI.ulv,src=UI.usrc||"all";
  let us=streamUsers().filter(u=>!q||(u.name+u.city+u.phone).toLowerCase().includes(q));
+ if(lv!=="all")us=us.filter(u=>String(u.level)===String(lv));
+ if(src!=="all")us=us.filter(u=>u.source===src);
  if(f==="red")us=us.filter(u=>Object.values(u.lines).includes("красная"));
  if(f==="debts")us=us.filter(u=>u.debts>0);
- if(f==="stream")us=us.filter(u=>u.stream_mark);
- if(f==="silent")us=us.filter(u=>u.dq<u.day*0.5);
- const sort=UI.us||"day";us=[...us].sort((a,b)=>sort==="coins"?b.coins-a.coins:sort==="loss"?lost(b)-lost(a):sort==="watch"?b.watch-a.watch:a.name.localeCompare(b.name));
+ if(f==="silent")us=us.filter(u=>u.day>0&&u.dq<u.day*0.5);
+ if(f==="noa0")us=us.filter(u=>u.a0!=="заполнена");
+ const sort=UI.us||"day";return [...us].sort((a,b)=>sort==="coins"?b.coins-a.coins:sort==="loss"?lost(b)-lost(a):sort==="watch"?b.watch-a.watch:a.name.localeCompare(b.name));
+}
+V.users=function(r){
+ if(r.id)return userCard(userById(r.id));
+ UI.sel=UI.sel||new Set();
+ const us=filteredUsers(),f=UI.uf||"all",lv=UI.ulv==null?"all":String(UI.ulv);
  const fb=(k,t)=>`<button class="chip ${f===k?"dark":"line"}" data-a="uf" data-x="${k}">${t}</button>`;
+ const lb=(k,t)=>`<button class="chip ${lv===k?"dark":"line"}" data-a="ulv" data-x="${k}">${t} · ${streamUsers().filter(u=>k==="all"||String(u.level)===k).length}</button>`;
+ const selN=[...UI.sel].filter(id=>userById(id)).length,allOn=us.length&&us.every(u=>UI.sel.has(u.id));
  return ph("Участники",`${us.length} ${plural(us.length,"человек","человека","человек")} ${S.stream==="all"?"во всех потоках":"в потоке «"+esc(streamName(S.stream))+"»"}`,canEdit("users")?`<button class="btn sm" data-a="do-adduser">${ic("plus",16)}Участник</button>`:"")+
- `<div class="row" style="margin-bottom:12px"><input class="in" id="uq" placeholder="Имя, город или телефон" value="${esc(UI.uq||"")}" style="width:260px">${fb("all","Все")}${fb("red","Есть красная линия")}${fb("debts","Есть долги")}${fb("silent","Молчат")}${fb("stream","Отмечены к эфиру")}<span class="grow"></span><select class="in" data-a="usort" style="width:auto">${[["day","По имени"],["loss","По результату"],["coins","По пикоинам"],["watch","По досмотру"]].map(o=>`<option value="${o[0]}" ${sort===o[0]?"selected":""}>${o[1]}</option>`).join("")}</select></div>
- <div class="card pad0"><table class="t"><tr><th>Участник</th><th>День</th><th>Вес</th><th>Досмотр</th><th>Ответов</th><th>Пикоины</th><th>Линии</th></tr>${us.map(userRow).join("")||`<tr><td colspan="7" class="empty">Никого</td></tr>`}</table></div>`;
+ `<div class="row" style="margin-bottom:10px">${lb("all","Все клиенты")}${lb("0","Клиент 0 · бесплатно")}${lb("1","Клиент 1 · купили")}${lb("2","Клиент 2 · новые программы")}</div>
+ <div class="row" style="margin-bottom:12px"><input class="in" id="uq" placeholder="Имя, город или телефон" value="${esc(UI.uq||"")}" style="width:240px">${fb("all","Все")}${fb("red","Красная линия")}${fb("debts","Есть долги")}${fb("silent","Молчат")}${fb("noa0","Не дозаполнили Анкету 0")}<select class="in" data-a="usrc" style="width:auto"><option value="all">Все источники</option>${DB.sources.map(s=>`<option value="${s.id}" ${UI.usrc===s.id?"selected":""}>${esc(s.title)}</option>`).join("")}</select><span class="grow"></span><select class="in" data-a="usort" style="width:auto">${[["day","По имени"],["loss","По результату"],["coins","По пикоинам"],["watch","По досмотру"]].map(o=>`<option value="${o[0]}" ${(UI.us||"day")===o[0]?"selected":""}>${o[1]}</option>`).join("")}</select></div>
+ <div class="card tint row" style="margin-bottom:12px;padding:12px 16px;position:sticky;top:-24px;z-index:5;background:#eef4f1"><b style="font-weight:600">Выбрано: ${selN}</b><button class="btn sm ghost" data-a="selall">${allOn?"Снять выбор":"Выбрать всех в списке · "+us.length}</button>${selN?`<button class="btn sm ghost" data-a="selnone">Сбросить</button>`:""}<span class="grow"></span><button class="btn sm acc" data-a="do-pushmodal" ${selN?"":"disabled"}>${ic("bell",16)}Сообщение в приложение</button><button class="btn sm ghost" data-a="do-inviteshow" ${selN?"":"disabled"}>${ic("mic",16)}Пригласить на эфир</button><button class="btn sm ghost" data-a="do-bulkcoins" ${selN?"":"disabled"}>${ic("coin",16)}Пикоины</button></div>
+ <div class="card pad0"><table class="t"><tr><th style="width:36px"><input type="checkbox" data-a="selall" ${allOn?"checked":""} aria-label="Выбрать всех"></th><th>Участник</th><th>Клиент</th><th>День</th><th>Вес</th><th>Досмотр</th><th>Ответов</th><th>Пикоины</th><th>Линии</th></tr>${us.map(u=>userRow(u,true)).join("")||`<tr><td colspan="9" class="empty">Никого</td></tr>`}</table></div>`;
 };
 function userCard(u){
  if(!u)return `<div class="card empty">Участник не найден</div>`;
@@ -308,7 +323,7 @@ function userCard(u){
  <div class="card" style="margin-bottom:16px"><div class="row" style="flex-wrap:nowrap"><span class="av" style="width:56px;height:56px;font-size:18px">${esc(initials(u.name))}</span><span class="grow"><h2 style="margin:0">${esc(u.name)}</h2><span class="mut">${esc(u.city)}, ${u.age} · ${u.gender==="м"?"мужчина":"женщина"}</span></span></div>
  <div class="cols2" style="margin-top:16px">${field("Имя",inp(p+".name",u.name))}${field("Телефон",inp(p+".phone",u.phone))}${field("Город",inp(p+".city",u.city))}${field("Возраст",inp(p+".age",u.age,"","number"))}</div>
  ${contactsOnly?"":`<div class="cols2">${field("Поток",selp(p+".stream",u.stream,DB.streams.map(s=>[s.id,s.name])))}${field("Группа",selp(p+".group",u.group,(DB.streams.find(s=>s.id===u.stream)||{groups:[]}).groups))}${field("Тариф",selp(p+".tariff",u.tariff,DB.tariffs.map(t=>t.title).concat(["Выпускник"])))}${field("Тип личности",selp(p+".personality",u.personality,["лайтово","ласково","грубо"]))}${field("Куратор",selp(p+".curator",u.curator,DB.team.filter(t=>t.role==="curator").map(t=>t.name)))}${field("Цель, кг",inp(p+".goal",u.goal,"","number"))}</div>
- <div class="row">${tog(p+".stream_mark",u.stream_mark)}<span>Отметить к эфиру «Дневник Жиротворца»</span></div>`}
+ <h3 style="margin:8px 0">Эфиры и созвоны</h3><div class="row">${DB.shows.map((sh,k)=>`<button class="chip ${sh.guests.includes(u.id)?"dark":"line"}" data-a="do-guest" data-x="${k}" data-u="${u.id}">${sh.guests.includes(u.id)?"Приглашён(а): ":"Пригласить: "}${esc(sh.title)}</button>`).join("")}</div><p class="small mut" style="margin-top:8px">${LEVELS[u.level]||""} · источник: ${esc(srcTitle(u.source))} · Анкета 0: ${esc(u.a0||"")} · Telegram: ${u.tg?"вошёл(ла)":"нет"}</p>`}
  </div>
  ${contactsOnly?"":`<div class="card"><h3>Пикоины</h3><b style="font-size:30px;font-weight:600">${fmt(u.coins)}</b><span class="mut"> = скидка ${fmt(Math.min(u.coins,DB.coinCfg.cap))} ₽</span><div class="row" style="margin-top:10px"><input class="in" id="coinAdj" type="number" placeholder="Сумма" style="width:120px"><input class="in" id="coinWhy" placeholder="Причина" style="flex:1"><button class="btn sm pri" data-a="do-coins" data-x="${u.id}">Начислить</button></div><p class="small mut">Отрицательная сумма списывает. Попадёт в журнал действий.</p><p class="small mut">Друзей пригласил: ${u.referrals}, купили: ${u.refBought}</p></div>`}
  </div>
@@ -354,7 +369,7 @@ V.chats=function(r){
  let list=DB.chats.filter(c=>c.kind!=="SOS"&&(kF==="all"||c.kind===kF)&&(perm("chats")!=="own"||!c.uid||scopeOk(userById(c.uid))));
  if(perm("chats")==="own"&&role().id==="alex")list=list.filter(c=>c.kind==="Чат с Александром"||c.kind==="Чат потока");
  const sel=DB.chats.find(c=>c.id===r.id)||null;
- const kinds=["all","Чат с куратором","Чат с Александром","Поддержка","Чат потока"];
+ const kinds=["all","Чат с куратором","Чат с Александром","Помощник","Поддержка","Чат потока"];
  const u=sel&&sel.uid?userById(sel.uid):null;
  const conv=sel?`<div class="card" style="display:flex;flex-direction:column;gap:12px"><div class="between"><span><h3>${esc(u?u.name:"Чат потока · "+streamName(sel.stream))}</h3><span class="small mut">${esc(sel.kind)}</span></span>${u?`<button class="btn sm ghost" data-a="do-tosat" data-x="${sel.id}">${ic("mic",16)}В субботний эфир</button>`:""}</div>
  <div class="msgs" data-scroll>${sel.msgs.map(m=>`<div class="bubble ${m.from==="me"?"me":m.from==="ai"?"ai":""}">${m.name?`<b style="font-weight:600">${esc(m.name)}</b><br>`:""}${esc(m.t)}<div class="small mut" style="margin-top:4px">${m.from==="ai"?"ИИ · ":m.from==="me"?esc(m.who||"Вы")+" · ":""}${esc(m.at)}</div></div>`).join("")}${UI.draft&&UI.draft.id===sel.id?`<div class="bubble draft"><span class="small mut">Черновик ИИ, отредактируйте и отправьте</span><br>${esc(UI.draft.t)}</div>`:""}</div>
@@ -372,13 +387,47 @@ V.sos=function(){
  <div class="card tint" style="margin-top:16px"><h3>Правила SOS</h3><p class="s13 mut">Подарок: один живой звонок за программу. Тревожные слова отправляют обращение дежурному куратору сразу, без агента. Ночью (23:00–8:00) отвечает агент и обещает звонок утром.</p></div>`;
 };
 
-/* ----- Субботний эфир ----- */
-V.saturday=function(){
- const picked=DB.satQ.filter(q=>q.pick).length;
- const marked=DB.users.filter(u=>u.stream_mark);
- return ph("Субботний эфир",`Вопросы, которые чаще всего задают в чатах за неделю. Выбрано в эфир: ${picked}.`,`<button class="btn sm" data-a="do-addsat">${ic("plus",16)}Вопрос</button>`)+`<div class="cols wide"><div class="card pad0"><table class="t"><tr><th>Вопрос</th><th>Сколько раз</th><th>В эфир</th><th></th></tr>${DB.satQ.map((q,i)=>`<tr><td>${inp(`satQ.${i}.q`,q.q)}</td><td style="width:110px">${q.n}</td><td>${tog(`satQ.${i}.pick`,q.pick)}</td><td><button class="btn sm ghost" data-a="do-satup" data-x="${i}" aria-label="Выше">↑</button></td></tr>`).join("")}</table></div>
- <div><div class="card" style="margin-bottom:16px"><h3>Отмечены к эфиру «Дневник Жиротворца»</h3>${marked.map(u=>`<button class="li" style="padding:8px 0" data-a="nav" data-x="users/${u.id}"><span class="av">${esc(initials(u.name))}</span><span class="grow">${esc(u.name)}<br><span class="small mut">−${String(lost(u)).replace(".",",")} кг · день ${u.day}</span></span></button>`).join("")||`<p class="small mut">Пока никого. Отметка ставится в карточке участника.</p>`}</div>
- <div class="card tint"><h3>План эфира</h3><ol class="s13">${DB.satQ.filter(q=>q.pick).map(q=>`<li>${esc(q.q)}</li>`).join("")}</ol></div></div></div>`;
+/* ----- Эфиры и созвоны ----- */
+V.shows=function(r){
+ const sh=DB.shows.find(x=>x.id===r.id)||DB.shows[0],i=DB.shows.indexOf(sh),p=`shows.${i}`;
+ const guests=sh.guests.map(userById).filter(Boolean);
+ const cand=[...streamUsers()].filter(u=>u.day>0&&!sh.guests.includes(u.id)).sort((a,b)=>(lost(b)+b.dqVideo)-(lost(a)+a.dqVideo)).slice(0,6);
+ return ph("Эфиры и созвоны","У каждого направления свои вопросы, темы и люди. Направления можно добавлять.",`<button class="btn sm" data-a="do-addshow">${ic("plus",16)}Направление</button>`)+
+ `<div class="row" style="margin-bottom:16px">${DB.shows.map(x=>`<button class="chip ${x===sh?"dark":"line"}" style="height:34px;padding:0 14px;font-size:13px" data-a="nav" data-x="shows/${x.id}">${esc(x.title)} · ${x.guests.length} чел.</button>`).join("")}</div>
+ <div class="cols wide"><div>
+  <div class="card" style="margin-bottom:16px"><div class="cols2">${field("Название",inp(p+".title",sh.title))}${field("Когда",inp(p+".when",sh.when))}</div>${field("О чём",ta(p+".about",sh.about,"",2))}</div>
+  <div class="card pad0" style="margin-bottom:16px"><div style="padding:20px 20px 0" class="between"><h2 style="margin:0">Вопросы</h2><button class="btn sm" data-a="do-push" data-x="${p}.questions" data-tpl='{"q":"Новый вопрос","n":0,"pick":true}'>${ic("plus",16)}Вопрос</button></div><table class="t" style="margin-top:10px"><tr><th>Вопрос</th><th>Спрашивали</th><th>Берём</th><th></th></tr>${sh.questions.map((q,k)=>`<tr><td>${inp(`${p}.questions.${k}.q`,q.q)}</td><td style="width:100px">${q.n||"—"}</td><td>${tog(`${p}.questions.${k}.pick`,q.pick)}</td><td style="width:90px"><div class="row" style="flex-wrap:nowrap"><button class="btn sm ghost" data-a="do-qup" data-x="${i}" data-k="${k}" aria-label="Выше">↑</button><button class="btn sm ghost" data-a="do-del" data-x="${p}.questions" data-i="${k}" aria-label="Удалить">${ic("x",14)}</button></div></td></tr>`).join("")}</table></div>
+  <div class="card"><div class="between"><h2 style="margin:0">Темы</h2></div><div class="row" style="margin-top:10px">${sh.topics.map((t,k)=>`<span class="chip cream">${esc(t)} <button class="chip cream" style="height:18px;padding:0 4px" data-a="do-del" data-x="${p}.topics" data-i="${k}" aria-label="Убрать">×</button></span>`).join("")}<input class="in" id="showTopic" data-show="${i}" placeholder="новая тема, Enter" style="width:200px;padding:4px 10px"></div></div>
+ </div><div>
+  <div class="card" style="margin-bottom:16px"><h3 style="margin-bottom:6px">Приглашены</h3>${guests.map(u=>`<div class="row" style="padding:8px 0;flex-wrap:nowrap;border-bottom:1px solid var(--line)"><span class="av">${esc(initials(u.name))}</span><a class="grow" href="#/users/${u.id}" style="color:#000;text-decoration:none">${esc(u.name)}<br><span class="small mut">−${String(lost(u)).replace(".",",")} кг · день ${u.day} · ${esc(u.city)}</span></a><button class="btn sm ghost" data-a="do-guest" data-x="${i}" data-u="${u.id}">Убрать</button></div>`).join("")||`<p class="small mut">Пока никого. Пригласить можно отсюда или из списка участников, выбрав людей галочками.</p>`}</div>
+  <div class="card"><h3>Кого можно позвать</h3><p class="small mut">Лучший результат и больше всего видеоответов в выбранном потоке</p>${cand.map(u=>`<div class="row" style="padding:8px 0;flex-wrap:nowrap"><span class="av">${esc(initials(u.name))}</span><span class="grow">${esc(u.name)}<br><span class="small mut">−${String(lost(u)).replace(".",",")} кг · видео ${u.dqVideo}</span></span><button class="btn sm" data-a="do-guest" data-x="${i}" data-u="${u.id}">Пригласить</button></div>`).join("")}</div>
+ </div></div>`;
+};
+
+/* ----- Статистика контента ----- */
+V.traffic=function(){
+ const all=DB.users,by=(f)=>all.filter(f);
+ const rows=DB.sources.map(s=>{const su=by(u=>u.source===s.id);const a0s=su.length,a0=su.filter(u=>u.a0==="заполнена").length,paid=su.filter(u=>u.level>=1).length,l2=su.filter(u=>u.level===2).length;return {s,visits:s.visits,a0s,a0,tg:s.tgJoin,paid,l2,cpa:paid?Math.round(s.cost/paid):null,cpl:a0?Math.round(s.cost/a0):null}});
+ const T=k=>rows.reduce((a,r)=>a+(r[k]||0),0),cost=DB.sources.reduce((a,s)=>a+(+s.cost||0),0);
+ const reels=DB.reels.map(r=>{const ru=by(u=>u.reel===r.id);return Object.assign({},r,{leads:ru.length,paid:ru.filter(u=>u.level>=1).length})});
+ const pub=DB.reels.filter(r=>r.status==="опубликован");
+ const today="2026-12-13",wk="2026-12-07";
+ const tagStat=DB.tags.map(t=>{const rs=reels.filter(r=>r.tags.includes(t));return {t,n:rs.length,views:rs.reduce((a,r)=>a+r.views,0),leads:rs.reduce((a,r)=>a+r.leads,0),paid:rs.reduce((a,r)=>a+r.paid,0)}}).sort((a,b)=>b.leads-a.leads);
+ const mx=Math.max(...tagStat.map(t=>t.leads),1);
+ const refl=[...all].filter(u=>u.referrals).sort((a,b)=>b.refBought-a.refBought||b.referrals-a.referrals).slice(0,8);
+ const bl=DB.bloggers.map(b=>{const bu=by(u=>u.blogger===b.id);return Object.assign({},b,{leads:bu.length,paid:bu.filter(u=>u.level>=1).length})});
+ const k=(t,v,s,c="")=>`<div class="kpi ${c}"><span class="mut small">${t}</span><b>${v}</b><span class="small mut">${s}</span></div>`;
+ const tab=tabCur("trTab","src");
+ const TB=tabs("trTab",[["src","Источники трафика"],["reels","Ролики и теги"],["blog","Блогеры"],["ref","Рефералы"]]);
+ let body="";
+ if(tab==="src")body=`<div class="card pad0" style="overflow:auto"><table class="t"><tr><th>Источник</th><th>Переходы на Анкету 0</th><th>Начали</th><th>Заполнили</th><th>Вошли в Telegram</th><th>Купили</th><th>Клиент 2</th><th>Расход, ₽</th><th>Цена заявки</th><th>Цена покупателя</th></tr>${rows.map((r,i)=>`<tr><td><b style="font-weight:600">${esc(r.s.title)}</b></td><td>${fmt(r.visits)}</td><td>${r.a0s}</td><td>${r.a0} <span class="small mut">${r.a0s?Math.round(r.a0/r.a0s*100):0} %</span></td><td>${r.tg}</td><td>${r.paid}</td><td>${r.l2}</td><td style="width:120px">${inp(`sources.${i}.cost`,r.s.cost,"","number")}</td><td>${r.cpl!=null?fmt(r.cpl)+" ₽":"—"}</td><td>${r.cpa!=null?fmt(r.cpa)+" ₽":"—"}</td></tr>`).join("")}<tr><td><b style="font-weight:600">Итого</b></td><td>${fmt(T("visits"))}</td><td>${T("a0s")}</td><td>${T("a0")}</td><td>${T("tg")}</td><td>${T("paid")}</td><td>${T("l2")}</td><td>${fmt(cost)}</td><td>${T("a0")?fmt(Math.round(cost/T("a0")))+" ₽":"—"}</td><td>${T("paid")?fmt(Math.round(cost/T("paid")))+" ₽":"—"}</td></tr></table></div><p class="small mut">Расход вводится вручную. Источник участника берётся из метки ссылки на Анкету 0.</p>`;
+ if(tab==="reels")body=`<div class="cols wide"><div class="card pad0" style="overflow:auto"><div style="padding:20px 20px 0" class="between"><h2 style="margin:0">Ролики</h2><button class="btn sm" data-a="do-addreel">${ic("plus",16)}Ролик</button></div><table class="t" style="margin-top:10px"><tr><th>Ролик</th><th>Площадка</th><th>Дата</th><th>Просмотры</th><th>Переходы</th><th>Заявки</th><th>Купили</th></tr>${reels.sort((a,b)=>b.leads-a.leads).map(r=>{const i=DB.reels.findIndex(x=>x.id===r.id);return `<tr><td style="min-width:220px">${inp(`reels.${i}.title`,r.title)}<div class="row" style="margin-top:4px">${r.tags.map(t=>`<span class="chip cream">#${esc(t)}</span>`).join("")}${r.status!=="опубликован"?`<span class="chip line">${esc(r.status)}</span>`:""}</div></td><td class="s13">${esc(r.platform)}</td><td class="s13">${esc(r.date.slice(5).split("-").reverse().join("."))}</td><td>${fmt(r.views)}</td><td>${fmt(r.clicks)}</td><td><b style="font-weight:600">${r.leads}</b></td><td>${r.paid}</td></tr>`}).join("")}</table></div>
+  <div class="card"><h2>Какие теги заходят</h2><p class="small mut">Заявки на Анкету 0 по тегам роликов</p>${tagStat.map(t=>`<div class="hbar"><span style="width:90px">#${esc(t.t)}</span><div class="bar"><i style="width:${t.leads/mx*100}%"></i></div><span class="small mut" style="width:110px;text-align:right">${t.leads} заявок · ${t.paid} купили</span></div>`).join("")}</div></div>`;
+ if(tab==="blog")body=`<div class="card pad0"><table class="t"><tr><th>Блогер</th><th>Площадка</th><th>Дата выхода</th><th>Стоимость, ₽</th><th>Заявки</th><th>Купили</th><th>Цена покупателя</th></tr>${bl.map((b,i)=>`<tr><td>${inp(`bloggers.${i}.name`,b.name)}</td><td>${inp(`bloggers.${i}.platform`,b.platform)}</td><td>${esc(b.date)}</td><td style="width:120px">${inp(`bloggers.${i}.cost`,b.cost,"","number")}</td><td>${b.leads}</td><td>${b.paid}</td><td>${b.paid?fmt(Math.round(b.cost/b.paid))+" ₽":"—"}</td></tr>`).join("")}</table><div style="padding:16px"><button class="btn sm" data-a="do-push" data-x="bloggers" data-tpl='{"id":"b${Date.now()%10000}","name":"Новый блогер","platform":"","cost":0,"date":""}'>${ic("plus",16)}Блогер</button></div></div>`;
+ if(tab==="ref")body=`<div class="cols wide"><div class="card pad0"><div style="padding:20px 20px 0"><h2>Лидеры по приглашениям</h2></div><table class="t"><tr><th>Участник</th><th>Отправил ссылок</th><th>Пришли</th><th>Купили</th><th>Пикоинов за друзей</th></tr>${refl.map(u=>`<tr class="click" data-a="nav" data-x="users/${u.id}"><td>${esc(u.name)}<br><span class="small mut">${esc(streamName(u.stream))}</span></td><td>${u.referrals*3+2}</td><td>${u.referrals}</td><td>${u.refBought}</td><td>${fmt(u.referrals*300+u.refBought*2000)}</td></tr>`).join("")}</table></div>
+  <div class="card"><h2>Итого по рефералам</h2>${[["Отправлено приглашений",all.reduce((a,u)=>a+(u.referrals?u.referrals*3+2:0),0)],["Пришли по ссылке",all.reduce((a,u)=>a+u.referrals,0)],["Купили",all.reduce((a,u)=>a+u.refBought,0)]].map(([t,v])=>`<div class="between" style="padding:10px 0;border-bottom:1px solid var(--line)"><span>${t}</span><b style="font-weight:600;font-size:20px">${v}</b></div>`).join("")}</div></div>`;
+ return ph("Статистика контента","Откуда приходят люди, какие ролики и блогеры приводят покупателей, сколько стоит реклама.")+
+ `<div class="cols4" style="margin-bottom:16px">${k("Роликов в системе",DB.reels.length,`опубликовано ${pub.length}`,"mint")}${k("За последний день",pub.filter(r=>r.date>=today).length,"новых роликов","ice")}${k("За неделю",pub.filter(r=>r.date>=wk).length,"новых роликов","cream")}${k("Расход на рекламу",fmt(cost)+" ₽",`цена покупателя ${T("paid")?fmt(Math.round(cost/T("paid"))):"—"} ₽`)}</div>`+TB+body;
 };
 
 /* ----- Кейсы ----- */
@@ -459,7 +508,7 @@ V.media=function(){
  return ph("Медиатека",`Файлы в хранилище S3. Здесь — ссылки и статус обработки. ${DB.media.length} файлов.`,`<button class="btn sm" data-a="do-push" data-x="media" data-tpl='{"path":"s3://pitanika-media/","kind":"Видео","for":"","size":"","status":"загружается"}'>${ic("plus",16)}Добавить ссылку</button>`)+`<input class="in" id="mq" placeholder="Найти файл" value="${esc(UI.mq||"")}" style="width:300px;margin-bottom:12px"><div class="card pad0"><table class="t"><tr><th>Путь</th><th>Тип</th><th>Для чего</th><th>Размер</th><th>Статус</th></tr>${list.map(([m,i])=>`<tr><td>${inp(`media.${i}.path`,m.path)}</td><td style="width:110px">${selp(`media.${i}.kind`,m.kind,["Видео","Аудио","Обложка","Голос","PDF"])}</td><td style="width:200px">${inp(`media.${i}.for`,m.for)}</td><td style="width:90px">${esc(m.size)}</td><td>${statusChip(m.status)}</td></tr>`).join("")}</table></div>`;
 };
 V.notify=function(){
- return ph("Уведомления","Расписание пушей и писем. Переменные: {name}, {day}, {day_title}, {debts}, {debts_count}.",`<button class="btn sm" data-a="do-push" data-x="notify" data-tpl='{"slot":"10:00","title":"Новое","text":"","cond":"всем","on":false}'>${ic("plus",16)}Уведомление</button>`)+`<div class="card pad0"><table class="t"><tr><th>Время</th><th>Название</th><th>Текст</th><th>Кому</th><th>Вкл.</th></tr>${DB.notify.map((n,i)=>`<tr><td style="width:120px">${inp(`notify.${i}.slot`,n.slot)}</td><td style="width:200px">${inp(`notify.${i}.title`,n.title)}</td><td>${ta(`notify.${i}.text`,n.text,"",2)}</td><td style="width:200px">${inp(`notify.${i}.cond`,n.cond)}</td><td>${tog(`notify.${i}.on`,n.on)}</td></tr>`).join("")}</table></div>`;
+ return ph("Уведомления","Расписание пушей и писем. Переменные: {name}, {day}, {day_title}, {debts}, {debts_count}.",`<button class="btn sm" data-a="do-push" data-x="notify" data-tpl='{"slot":"10:00","title":"Новое","text":"","cond":"всем","on":false}'>${ic("plus",16)}Уведомление</button>`)+`<div class="card pad0"><table class="t"><tr><th>Время</th><th>Название</th><th>Текст</th><th>Кому</th><th>Вкл.</th></tr>${DB.notify.map((n,i)=>`<tr><td style="width:120px">${inp(`notify.${i}.slot`,n.slot)}</td><td style="width:200px">${inp(`notify.${i}.title`,n.title)}</td><td>${ta(`notify.${i}.text`,n.text,"",2)}</td><td style="width:200px">${inp(`notify.${i}.cond`,n.cond)}</td><td>${tog(`notify.${i}.on`,n.on)}</td></tr>`).join("")}</table></div><div class="card pad0" style="margin-top:16px"><div style="padding:20px 20px 0" class="between"><h2 style="margin:0">Отправленные вручную</h2><button class="btn sm" data-a="nav" data-x="users">Выбрать людей и написать</button></div><table class="t" style="margin-top:10px"><tr><th>Когда</th><th>Кто</th><th>Кому</th><th>Текст</th></tr>${DB.pushes.map(x=>`<tr><td class="mut" style="width:150px">${esc(x.at)}</td><td style="width:120px">${esc(x.who)}</td><td style="width:160px">${esc(x.to)}</td><td>${esc(x.text)}</td></tr>`).join("")}</table></div>`;
 };
 V.kb=function(){
  return ph("База знаний","Справочники, на которые опираются ИИ-агенты и кураторы.",`<button class="btn sm" data-a="do-push" data-x="kb" data-tpl='{"title":"Новый документ","kind":"Справочник","status":"черновик"}'>${ic("plus",16)}Документ</button>`)+`<div class="card pad0"><table class="t"><tr><th>Документ</th><th>Вид</th><th>Статус</th></tr>${DB.kb.map((k,i)=>`<tr><td>${inp(`kb.${i}.title`,k.title)}</td><td style="width:160px">${selp(`kb.${i}.kind`,k.kind,["Справочник","Для ИИ","FAQ","Регламент"])}</td><td style="width:260px">${selp(`kb.${i}.status`,k.status,["черновик","на проверке у нутрициолога","утверждено","готово"])}</td></tr>`).join("")}</table></div>`;
@@ -496,6 +545,8 @@ document.addEventListener("change",e=>{
  if(a==="ckweek"){UI.ckWeek=el.value;render();return}
  if(a==="ckblock"){UI.ckBlock=el.value;render();return}
  if(a==="usort"){UI.us=el.value;render();return}
+ if(a==="usrc"){UI.usrc=el.value;render();return}
+ if(el.id==="showTopic"&&el.value.trim()){const sh=DB.shows[+el.dataset.show];sh.topics.push(el.value.trim());save();log("Тема в «"+sh.title+"»");render();return}
  if(a==="casefolder"){UI.caseFolder=el.value;render();return}
  if(a==="aiuser"){UI.aiUser=el.value;render();return}
  if(el.id==="caseAttr"&&el.value.trim()){const c=DB.cases[+el.dataset.case];c.attrs.push(el.value.trim());save();log("Кейс «"+c.title+"»: добавлен атрибут");render();return}
@@ -504,7 +555,7 @@ document.addEventListener("change",e=>{
 });
 function asMember(id){const m=DB.team.find(t=>t.id===id);if(!m)return;S.member=id;S.role=m.role;saveS();toast("Вы вошли как "+m.name);if(perm(route().sec)==="none")go("overview");else render()}
 document.addEventListener("click",e=>{
- const el=e.target.closest("[data-a]");if(!el||el.tagName==="SELECT")return;
+ const el=e.target.closest("[data-a]");if(!el||el.tagName==="SELECT")return;if(el.tagName==="TR"&&e.target.closest("[data-stop]"))return;
  const a=el.dataset.a,x=el.dataset.x;
  if(a.startsWith("do-")&&!canEdit(route().sec)){toast("У вашей роли только просмотр");return}
  const A=ACT[a];if(A){e.preventDefault();A(x,el)}
@@ -530,7 +581,7 @@ const ACT={
  "do-addck":()=>{const n=DB.content.checkQ.length+1;const i=pushTo("content.checkQ",{code:"К-"+String(n).padStart(3,"0"),block:"В. По атрибутам",q:"Новый вопрос чекапа",type:"Один из списка",opts:"",weeksText:"",weeks:[],cond:"—",req:"Нет",status:"черновик",voice:false,aiNote:"",condList:[]});log("Добавил(а) вопрос чекапа");go("checkups",i)},
  "do-week":(x,el)=>{const q=DB.content.checkQ[+x],w=+el.dataset.w;const k=q.weeks.indexOf(w);k<0?q.weeks.push(w):q.weeks.splice(k,1);q.weeks.sort((a,b)=>a-b);save();log(`Чекап ${q.code}: недели ${compactWeeks(q.weeks)}`);render()},
  "do-addcond":(x,el)=>{const q=DB.content.checkQ[+x];q.condList=q.condList||[];const at=el.dataset.attr,cnt={};DB.users.forEach(u=>{const m=matchVal(u,at);if(m)cnt[m]=(cnt[m]||0)+1});const vals=Object.keys(cnt);q.condList.push({attr:at,op:"=",val:vals.includes("да")?"да":vals.includes("красная")?"красная":(vals.sort((a,b)=>cnt[a]-cnt[b])[0]||"да")});save();log(`Чекап ${q.code}: условие ${el.dataset.attr}`);render()},
- "do-adduser":()=>{const id=Math.max(...DB.users.map(u=>u.id))+1;const s=S.stream!=="all"?S.stream:"s5";const st=DB.streams.find(x=>x.id===s);DB.users.push({id,name:"Новый участник",gender:"ж",age:35,city:"",phone:"",stream:s,group:st.groups[0]||"",day:0,tariff:"Бесплатные 2 недели",personality:"лайтово",goal:10,w0:80,weights:[],coins:0,watch:0,dq:0,dqVideo:0,checkups:0,measure:false,debts:0,lines:{"Вода":"копит данные","Сахар":"копит данные","Сон":"копит данные","Шаги":"копит данные"},attrs:{},stream_mark:false,curator:"Ирина",referrals:0,refBought:0});save();log("Добавил(а) участника");go("users",id)},
+ "do-adduser":()=>{const id=Math.max(...DB.users.map(u=>u.id))+1;setTimeout(()=>{const u=userById(id);if(u)Object.assign(u,{level:0,source:"ref",reel:"",blogger:"",a0:"начата",tg:false});save()},0);const s=S.stream!=="all"?S.stream:"s5";const st=DB.streams.find(x=>x.id===s);DB.users.push({id,name:"Новый участник",gender:"ж",age:35,city:"",phone:"",stream:s,group:st.groups[0]||"",day:0,tariff:"Бесплатные 2 недели",personality:"лайтово",goal:10,w0:80,weights:[],coins:0,watch:0,dq:0,dqVideo:0,checkups:0,measure:false,debts:0,lines:{"Вода":"копит данные","Сахар":"копит данные","Сон":"копит данные","Шаги":"копит данные"},attrs:{},stream_mark:false,curator:"Ирина",referrals:0,refBought:0});save();log("Добавил(а) участника");go("users",id)},
  "do-coins":x=>{const u=userById(x),v=+document.getElementById("coinAdj").value,why=document.getElementById("coinWhy").value||"ручная правка";if(!v){toast("Введите сумму");return}u.coins+=v;save();log(`${v>0?"Начислил(а)":"Списал(а)"} ${Math.abs(v)} пикоинов: ${u.name} (${why})`);toast("Баланс: "+fmt(u.coins));render()},
  "do-openchat":x=>{let c=DB.chats.find(c=>c.uid==x&&c.kind==="Чат с куратором");if(!c){c={id:"c"+Date.now(),uid:+x,kind:"Чат с куратором",unread:0,msgs:[]};DB.chats.push(c);save()}go("chats",c.id)},
  "do-addstream":()=>{const n=DB.streams.length+3;DB.streams.push({id:"s"+n+"_"+Date.now()%1000,name:"Поток "+n,start:"",status:"Набор",groups:[]});save();log("Создал(а) поток");go("streams",DB.streams[DB.streams.length-1].id)},
@@ -545,11 +596,20 @@ const ACT={
   UI.draft={id:x,t};render()},
  "do-voice":x=>{toast("Голос Александра включится, когда подключим сервер");},
  "do-send":x=>{const t=document.getElementById("reply").value.trim();if(!t){toast("Напишите ответ");return}const c=DB.chats.find(c=>c.id===x);c.msgs.push({from:"me",t,at:new Date().toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"}),who:me().name});c.unread=0;UI.draft=null;save();log("Ответил(а) в чате: "+c.kind);render()},
- "do-tosat":x=>{const c=DB.chats.find(c=>c.id===x);const last=[...c.msgs].reverse().find(m=>m.from==="u");if(!last)return;DB.satQ.push({q:last.t,n:1,pick:true});save();log("Взял(а) вопрос в субботний эфир");toast("Вопрос добавлен в эфир")},
+ "do-tosat":x=>{const c=DB.chats.find(c=>c.id===x);const last=[...c.msgs].reverse().find(m=>m.from==="u");if(!last)return;pick("Куда взять вопрос?",DB.shows.map(s=>s.title),k=>{DB.shows[k].questions.push({q:last.t,n:1,pick:true});save();log("Взял(а) вопрос в «"+DB.shows[k].title+"»");toast("Вопрос добавлен: "+DB.shows[k].title)})},
  "do-sostake":x=>{DB.sos[+x].status="в работе, "+me().name;save();log("Взял(а) SOS");render()},
  "do-sosclose":x=>{DB.sos[+x].status="закрыт, "+me().name;save();log("Закрыл(а) SOS");render()},
- "do-addsat":()=>{DB.satQ.push({q:"Новый вопрос",n:0,pick:true});save();render()},
- "do-satup":x=>{const i=+x;if(i>0){const a=DB.satQ;[a[i-1],a[i]]=[a[i],a[i-1]];save();render()}},
+ "do-addshow":()=>{const id="sh"+Date.now()%100000;DB.shows.push({id,title:"Новое направление",when:"",about:"",questions:[],guests:[],topics:[]});save();log("Добавил(а) направление эфиров");go("shows",id)},
+ "do-qup":(x,el)=>{const a=DB.shows[+x].questions,k=+el.dataset.k;if(k>0){[a[k-1],a[k]]=[a[k],a[k-1]];save();render()}},
+ "do-guest":(x,el)=>{const sh=DB.shows[+x],u=+el.dataset.u,k=sh.guests.indexOf(u);k<0?sh.guests.push(u):sh.guests.splice(k,1);save();log(`${k<0?"Пригласил(а)":"Убрал(а)"} ${(userById(u)||{}).name}: ${sh.title}`);render()},
+ sel:(x,el)=>{UI.sel=UI.sel||new Set();const id=+x;UI.sel.has(id)?UI.sel.delete(id):UI.sel.add(id);render()},
+ selall:()=>{UI.sel=UI.sel||new Set();const us=filteredUsers();const all=us.length&&us.every(u=>UI.sel.has(u.id));us.forEach(u=>all?UI.sel.delete(u.id):UI.sel.add(u.id));render()},
+ selnone:()=>{UI.sel=new Set();render()},
+ ulv:x=>{UI.ulv=x==="all"?null:x;render()},
+ "do-pushmodal":()=>pushModal([...UI.sel].map(userById).filter(Boolean)),
+ "do-inviteshow":()=>{const us=[...UI.sel].map(userById).filter(Boolean);pick(`Пригласить ${us.length} ${plural(us.length,"человека","человек","человек")} на:`,DB.shows.map(s=>s.title),k=>{const sh=DB.shows[k];us.forEach(u=>{if(!sh.guests.includes(u.id))sh.guests.push(u.id)});save();log(`Пригласил(а) ${us.length} чел. на «${sh.title}»`);toast("Приглашены: "+sh.title);render()})},
+ "do-bulkcoins":()=>{const us=[...UI.sel].map(userById).filter(Boolean);modal(`Пикоины для ${us.length} ${plural(us.length,"человека","человек","человек")}`,"Введите сумму и причину через пробел, например «100 за активность». Минус списывает.","Начислить",note=>{const m=String(note).trim().match(/^(-?\d+)\s*(.*)$/);if(!m){toast("Не понял сумму");return}us.forEach(u=>u.coins+= +m[1]);save();log(`Начислил(а) ${m[1]} пикоинов ${us.length} чел.: ${m[2]||"без причины"}`);toast("Готово");render()},true)},
+ "do-addreel":()=>{DB.reels.unshift({id:"r"+Date.now()%100000,title:"Новый ролик",tags:[DB.tags[0]],platform:"Instagram",date:new Date().toISOString().slice(0,10),views:0,clicks:0,status:"черновик"});save();log("Добавил(а) ролик");render()},
  "do-folder":(x,el)=>{const c=DB.cases[+x],f=el.dataset.f;const k=c.folders.indexOf(f);k<0?c.folders.push(f):c.folders.splice(k,1);save();log(`Кейс «${c.title}»: папки ${c.folders.join(", ")}`);render()},
  "do-casestep":(x,el)=>{const c=DB.cases[+x];c.step=Math.max(0,Math.min(DB.caseSteps.length-1,c.step+ +el.dataset.d));c.status="";save();log(`Кейс «${c.title}»: ${DB.caseSteps[c.step]}`);toast(DB.caseSteps[c.step]);render()},
  "do-casecur":x=>{const c=DB.cases[+x];c.status="Передан куратору";save();log(`Кейс «${c.title}» передан куратору`);render()},
@@ -566,6 +626,22 @@ function modal(title,text,ok,cb,withNote){
  bg.querySelector("#mno").onclick=()=>bg.remove();
  bg.onclick=e=>{if(e.target===bg)bg.remove()};
  bg.querySelector("#mok").onclick=()=>{const n=withNote?bg.querySelector("#mnote").value:"";bg.remove();cb(n)};
+}
+function pick(title,opts,cb){const bg=document.createElement("div");bg.className="modal-bg";bg.innerHTML=`<div class="modal" role="dialog" aria-modal="true"><h2>${esc(title)}</h2><div class="list" style="margin-top:8px">${opts.map((o,k)=>`<button class="li" data-k="${k}" style="border-radius:12px">${ic("mic",18)}<span class="grow t">${esc(o)}</span>${ic("chev",16)}</button>`).join("")}</div><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn sm ghost" id="mno">Отмена</button></div></div>`;document.body.appendChild(bg);bg.onclick=e=>{const b=e.target.closest("[data-k]");if(b){bg.remove();cb(+b.dataset.k)}else if(e.target===bg||e.target.id==="mno")bg.remove()}}
+const PUSH_TPL={silent:"{name}, мы скучаем по вашим ответам. Один короткий ответ на вопрос дня, и день засчитан. Это займёт минуту.",debts:"{name}, осталось {debts} до конца дня. Успеете до полуночи, пикоины ждут.",red:"{name}, линия «{red_line}» пока красная. Сегодня один маленький шаг: {red_tip}.",cheer:"{name}, вы на {day}-м дне. Это уже путь, а не попытка. Продолжаем."};
+const RED_TIP={"Вода":"стакан воды до каждого приёма пищи","Сахар":"чай без сахара после обеда","Сон":"лечь на 20 минут раньше","Шаги":"10 минут пешком после ужина"};
+function pushText(t,u){const red=Object.entries(u.lines).find(([k,v])=>v==="красная");return t.replace(/\{name\}/g,u.name.split(" ")[0]).replace(/\{day\}/g,u.day).replace(/\{debts\}/g,u.debts?u.debts+" "+plural(u.debts,"задание","задания","заданий"):"пара заданий").replace(/\{red_line\}/g,red?red[0]:"Вода").replace(/\{red_tip\}/g,RED_TIP[red?red[0]:"Вода"])}
+function pushModal(us){
+ const bg=document.createElement("div");bg.className="modal-bg";
+ const draw=(tpl,txt)=>{bg.innerHTML=`<div class="modal" role="dialog" aria-modal="true" style="width:min(680px,94vw)"><h2>Сообщение в приложение</h2><p class="mut">Получат ${us.length} ${plural(us.length,"человек","человека","человек")}: ${esc(us.slice(0,4).map(u=>u.name).join(", "))}${us.length>4?" и ещё "+(us.length-4):""}. Придёт пуш и сообщение в чат «Помощник».</p>
+ <div class="row" style="margin:8px 0">${[["silent","Молчат"],["debts","Есть долги"],["red","Красная линия"],["cheer","Поддержка"]].map(([k,t])=>`<button class="chip ${tpl===k?"dark":"line"}" data-t="${k}">${ic("wand",12)}ИИ: ${t}</button>`).join("")}</div>
+ <label class="f"><span>Текст. Переменные {name}, {day}, {debts}, {red_line}, {red_tip} подставятся каждому</span><textarea class="in" id="ptext" rows="4">${esc(txt)}</textarea></label>
+ <div class="card tint s13"><span class="small mut">Так увидит ${esc(us[0].name)}</span><div class="pre" style="margin-top:6px">${esc(pushText(txt,us[0]))}</div></div>
+ <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn sm ghost" id="mno">Отмена</button><button class="btn sm pri" id="mok">${ic("send",16)}Отправить ${us.length}</button></div></div>`};
+ draw("",PUSH_TPL.cheer);document.body.appendChild(bg);
+ bg.addEventListener("click",e=>{const t=e.target.closest("[data-t]");if(t){draw(t.dataset.t,PUSH_TPL[t.dataset.t]);return}if(e.target===bg||e.target.id==="mno"){bg.remove();return}
+  if(e.target.closest("#mok")){const txt=bg.querySelector("#ptext").value.trim();if(!txt)return;us.forEach(u=>{let c=DB.chats.find(c=>c.uid===u.id&&c.kind==="Помощник");if(!c){c={id:"p"+u.id,uid:u.id,kind:"Помощник",unread:0,msgs:[]};DB.chats.push(c)}c.msgs.push({from:"me",t:pushText(txt,u),at:"сейчас",who:me().name})});DB.pushes.unshift({at:now(),who:me().name,to:us.length+" чел.",text:txt,ai:false});save();log(`Отправил(а) сообщение в приложение: ${us.length} чел.`);bg.remove();toast("Отправлено "+us.length);UI.sel=new Set();render()}});
+ bg.addEventListener("input",e=>{if(e.target.id==="ptext"){bg.querySelector(".pre").textContent=pushText(e.target.value,us[0])}});
 }
 render();
 })();
