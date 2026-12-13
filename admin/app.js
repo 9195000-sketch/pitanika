@@ -10,7 +10,7 @@ let S={role:"owner",member:"t1",stream:"all"};
 try{Object.assign(S,JSON.parse(localStorage.getItem(SKEY)||"{}"))}catch(e){}
 const UI={};// per-view ui state
 function save(){try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){toast("Не удалось сохранить: мало места в браузере")}}
-function saveS(){localStorage.setItem(SKEY,JSON.stringify(S))}
+function saveS(){try{localStorage.setItem(SKEY,JSON.stringify(S))}catch(e){}}
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ic=(n,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]||""}</svg>`;
 const fmt=n=>Number(n||0).toLocaleString("ru-RU");
