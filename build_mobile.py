@@ -33,7 +33,8 @@ html.m-app,html.m-app body{background:var(--m-top,#fff);touch-action:manipulatio
 html.m-app body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 html.m-app input,html.m-app textarea{-webkit-user-select:text;user-select:text}
 html.m-app input,html.m-app textarea,html.m-app select{font-size:max(16px,1em)}
-@media (min-width:441px){html.m-app,html.m-app body{background:#e9efe9}}
+@media (min-width:441px){html.m-app:not(.m-wide),html.m-app:not(.m-wide) body{background:#e9efe9}}
+html.m-wide #m-bot{display:none}
 #m-bot{position:fixed;left:0;right:0;bottom:0;height:var(--m-sab,0px);background:var(--m-bot,#fff);z-index:0}
 html.m-app body.mob #phone{top:var(--m-sat,0px)}
 </style>'''
@@ -47,21 +48,30 @@ JS = r'''
   const bot = document.createElement('div'); bot.id = 'm-bot'; document.body.insertBefore(bot, document.body.firstChild);
   document.documentElement.classList.add('m-app');
   const safe = () => { const cs = getComputedStyle(probe); return { t: parseFloat(cs.paddingTop) || 0, b: parseFloat(cs.paddingBottom) || 0 }; };
+  const baseLayout = layout;
   layout = function () {
-    // всегда вид приложения: без рамки телефона и правой панели; на широком экране — колонка шириной iPhone по центру
-    const W = Math.min(innerWidth, 440), h = innerHeight;
-    document.body.classList.add('mob'); document.body.classList.remove('desk');
+    const w = innerWidth, h = innerHeight, phone = $('#phone'), root = document.documentElement.style, H = document.documentElement.classList;
+    // планшет и компьютер: широкий режим основной сборки (меню слева, правая панель)
+    if (w >= 744 && h >= 560) {
+      H.add('m-wide'); phone.style.left = ''; phone.style.removeProperty('--tb');
+      root.setProperty('--m-sat', '0px'); root.setProperty('--m-sab', '0px');
+      return baseLayout();
+    }
+    H.remove('m-wide');
+    // телефон и узкое окно: вид приложения без рамки и правой панели; шире iPhone — колонка по центру
+    const W = Math.min(w, 440), B = document.body.classList;
+    B.add('mob'); ['desk', 'wide', 'wl', 'wp', 'web'].forEach((c) => B.remove(c));
     const sa = safe(), z = W / 390;
     // экран приложения: от выреза до полосы «домой»; таб-бар стоит над полосой, как в нативных приложениях
     const bottom = sa.b ? Math.max(sa.b - 12, 0) : 0;
     const ph = Math.round((h - sa.t - bottom) / z);
-    const root = document.documentElement.style;
     root.setProperty('--m-sat', sa.t + 'px'); root.setProperty('--m-sab', bottom + 'px');
-    const phone = $('#phone');
     phone.style.setProperty('--ph', ph + 'px'); phone.style.setProperty('--z', z);
     phone.style.setProperty('--tb', (sa.b ? 53 : 63) + 'px');
-    phone.style.height = ph + 'px'; phone.style.left = Math.round((innerWidth - W) / 2) + 'px';
-    app.z = z; app.ph = ph;
+    phone.style.height = ph + 'px'; phone.style.left = Math.round((w - W) / 2) + 'px';
+    const was = app.wide; app.z = z; app.ph = ph; app.wide = false;
+    if (was && app.root) app.refresh();
+    if (typeof renderNav === 'function') renderNav();
   };
   // цвет полос над и под экраном берём с края текущего экрана (тёмные экраны — тёмные полосы)
   const colorAt = (x, y) => {
@@ -70,7 +80,7 @@ JS = r'''
     return '#fff';
   };
   setInterval(() => {
-    if (document.hidden) return;
+    if (document.hidden || document.documentElement.classList.contains('m-wide')) return;
     const r = $('#phone').getBoundingClientRect(), x = r.left + r.width / 2;
     const root = document.documentElement.style;
     root.setProperty('--m-top', colorAt(x, r.top + 2)); root.setProperty('--m-bot', colorAt(x, r.bottom - 2));
